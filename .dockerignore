@@ -15,3 +15,6 @@ docker-compose*.yml
 .vscode
 .idea
 coverage
+.open-next
+.wrangler
+.dev.vars*

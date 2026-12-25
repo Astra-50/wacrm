@@ -124,6 +124,7 @@ The UI ships in English, Korean, Brazilian Portuguese, Spanish and French — se
 
 Prefer containers? See [docs/docker.md](./docs/docker.md) for the
 Dockerfile + Docker Compose setup.
+For Cloudflare Workers, see [docs/cloudflare.md](./docs/cloudflare.md).
 
 ## 🚀 Deploy on Hostinger (recommended)
 

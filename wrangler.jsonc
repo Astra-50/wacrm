@@ -1,0 +1,14 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "wacrm",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  // Lets a plain `wrangler deploy` build the app first.
+  "build": { "command": "npm run cf:build" },
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "wacrm" }],
+  // Keep the variables that were set in the Cloudflare dashboard.
+  "keep_vars": true,
+  "observability": { "enabled": true }
+}
