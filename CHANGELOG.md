@@ -21,6 +21,7 @@ The AI agent no longer leaves a customer waiting when it can't help.
 - **Handoff message.** Settings → AI agent has a text that is sent to the
   customer once when the bot passes the chat to a person. Empty by
   default, which sends nothing.
+- **French interface.** Build with `NEXT_PUBLIC_APP_LOCALE=fr`.
 
 ### Changed
 
