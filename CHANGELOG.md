@@ -9,6 +9,27 @@ Versions follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Pre-1.0, `MINOR` bumps cover new modules; `PATCH` bumps cover bug fixes
 and polish.
 
+## [Unreleased]
+
+The AI agent no longer leaves a customer waiting when it can't help.
+
+> **Migration required:** apply `supabase/migrations/070_ai_handoff_message.sql`
+> before deploying. Without it the AI config can't be loaded.
+
+### Added
+
+- **Handoff message.** Settings → AI agent has a text that is sent to the
+  customer once when the bot passes the chat to a person. Empty by
+  default, which sends nothing.
+
+### Changed
+
+- Voice notes, photos, videos, files, locations and contact cards now go
+  to a person. The bot can only read text and used to ignore them, or
+  answer the caption alone.
+- When the reply limit is reached, the bot hands the chat over with a
+  note instead of going quiet.
+
 ## [0.8.1] — 2026-07-10
 
 Fixes inbound chats fragmenting into multiple threads for the same

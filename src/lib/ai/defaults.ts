@@ -27,6 +27,9 @@ export const HANDOFF_SENTINEL = '[[HANDOFF]]'
  *  bounds token spend on the caller's own key. */
 export const MAX_OUTPUT_TOKENS = 1024
 
+/** Longest handoff text an admin can save (matches migration 070). */
+export const MAX_HANDOFF_MESSAGE_LENGTH = 1000
+
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000
 const DEFAULT_CONTEXT_MESSAGE_LIMIT = 20
 

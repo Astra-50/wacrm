@@ -8,6 +8,7 @@ import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit
 import { encrypt, decrypt } from '@/lib/whatsapp/encryption'
 import { validateAiCredentials } from '@/lib/ai/validate'
 import { embedTexts } from '@/lib/ai/embeddings'
+import { MAX_HANDOFF_MESSAGE_LENGTH } from '@/lib/ai/defaults'
 import { AiError, type AiProvider } from '@/lib/ai/types'
 import { normalizeOpenAiCompatibleBaseUrl } from '@/lib/ai/providers/openai-compatible'
 import { canReuseStoredAiKey } from '@/lib/ai/stored-key'
@@ -35,7 +36,7 @@ export async function GET() {
       // `api_key` is selected only to derive `has_key` — it is stripped
       // out below and never returned to the client.
       .select(
-        'provider, model, base_url, system_prompt, is_active, auto_reply_enabled, auto_reply_max_per_conversation, handoff_agent_id, api_key, embeddings_api_key',
+        'provider, model, base_url, system_prompt, is_active, auto_reply_enabled, auto_reply_max_per_conversation, handoff_agent_id, handoff_message, api_key, embeddings_api_key',
       )
       .eq('account_id', accountId)
       .maybeSingle()
@@ -122,6 +123,17 @@ export async function POST(request: Request) {
       handoffAgentId = rawHandoff
     }
 
+    // Text sent to the customer on handoff. Empty / null = send nothing;
+    // absent → left unchanged on update below.
+    const handoffMessageProvided = 'handoff_message' in body
+    const handoffMessage =
+      typeof body.handoff_message === 'string'
+        ? body.handoff_message.trim() || null
+        : null
+    if (handoffMessage && handoffMessage.length > MAX_HANDOFF_MESSAGE_LENGTH) {
+      return bad(t('ai.handoffMessageTooLong', { max: MAX_HANDOFF_MESSAGE_LENGTH }))
+    }
+
     const rawKey = typeof body.api_key === 'string' ? body.api_key.trim() : ''
 
     // Embeddings key (optional, for semantic KB search): a non-empty
@@ -191,6 +203,7 @@ export async function POST(request: Request) {
           autoReplyEnabled,
           autoReplyMaxPerConversation: maxPer,
           handoffAgentId: null,
+          handoffMessage: null,
           embeddingsApiKey: null,
         })
       } catch (err) {
@@ -235,6 +248,7 @@ export async function POST(request: Request) {
     // Only touch the handoff target when the form actually sent the field,
     // so a partial save (e.g. flipping a toggle) doesn't wipe it.
     if (handoffProvided) shared.handoff_agent_id = handoffAgentId
+    if (handoffMessageProvided) shared.handoff_message = handoffMessage
     if (rawEmbeddingsKey) {
       shared.embeddings_api_key = encrypt(rawEmbeddingsKey)
     } else if (clearEmbeddingsKey) {

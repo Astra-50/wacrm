@@ -4,9 +4,10 @@ import { buildConversationContext } from './context'
 import { retrieveKnowledge } from './knowledge'
 import { generateReply } from './generate'
 import { buildSystemPrompt } from './defaults'
-import { buildHandoffSummary } from './handoff'
+import { buildHandoffSummary, type HandoffReason } from './handoff'
 import { logAiUsage } from './usage'
 import { latestUserMessage } from './query'
+import type { AiConfig, ChatMessage } from './types'
 import {
   engineSendText,
   loadAccountMetaCredentials,
@@ -26,6 +27,10 @@ interface DispatchArgs {
    *  a typing indicator (which also marks it read) is shown while the
    *  reply is generated. Optional so older callers keep working. */
   inboundMessageId?: string
+  /** The inbound is a voice note, photo, file, location or contact card.
+   *  The model only sees text, so these go straight to a human — even
+   *  with a caption, which rarely makes sense without the attachment. */
+  unreadableMedia?: boolean
 }
 
 /**
@@ -40,8 +45,10 @@ interface DispatchArgs {
  *   - AI off / auto-reply disabled for the account
  *   - a human agent is assigned (they own the thread)
  *   - auto-reply was disabled for this conversation (prior handoff)
- *   - the per-conversation reply cap is reached
  *   - there's nothing to reply to
+ *
+ * Hands off to a human (see `handOffToHuman`) when the model bails, the
+ * inbound is media it can't read, or the reply cap is reached.
  *
  * The 24h WhatsApp session window is inherently open here — we're
  * reacting to a customer message that just landed — so no separate
@@ -56,6 +63,7 @@ export async function dispatchInboundToAiReply(
     contactId,
     configOwnerUserId,
     inboundMessageId,
+    unreadableMedia,
   } = args
 
   try {
@@ -89,11 +97,22 @@ export async function dispatchInboundToAiReply(
     if (convErr || !conv) return
     if (conv.assigned_agent_id) return // a human owns this thread
     if (conv.ai_autoreply_disabled) return // handed off / turned off here
-    // Cheap early-out; the authoritative cap check is the atomic claim
-    // below (this read can race a concurrent inbound).
-    if (conv.ai_reply_count >= config.autoReplyMaxPerConversation) return
 
     const messages = await buildConversationContext(db, conversationId)
+
+    // Cheap early check; the authoritative cap is the atomic claim below
+    // (this read can race a concurrent inbound). Going silent here would
+    // leave the customer waiting on a thread nobody was told about.
+    const capReached = conv.ai_reply_count >= config.autoReplyMaxPerConversation
+    if (unreadableMedia || capReached) {
+      await handOffToHuman(db, args, config, {
+        messages,
+        replyCount: conv.ai_reply_count ?? 0,
+        reason: unreadableMedia ? 'media' : 'cap',
+      })
+      return
+    }
+
     if (messages.length === 0) return
 
     // Account-wide throttle on the shared BYO key. The per-conversation
@@ -157,30 +176,12 @@ export async function dispatchInboundToAiReply(
     })
 
     if (handoff || !text) {
-      // The model can't (or shouldn't) answer — stop auto-replying on
-      // this thread and hand it to a human. We (a) pause the bot here
-      // (sticky until re-enabled), (b) route the conversation to the
-      // configured handoff agent — null leaves it in the shared queue —
-      // and (c) leave a short internal note so whoever picks it up has
-      // context. Assigning fires the `on_conversation_assigned` trigger,
-      // which notifies the agent.
-      const summary = buildHandoffSummary({
+      // The model can't (or shouldn't) answer — hand it to a human.
+      await handOffToHuman(db, args, config, {
         messages,
         replyCount: conv.ai_reply_count ?? 0,
+        reason: 'model',
       })
-      await db
-        .from('conversations')
-        .update({ ai_autoreply_disabled: true, ai_handoff_summary: summary })
-        .eq('id', conversationId)
-      // Only set the assignee when a target is configured AND the thread
-      // isn't already owned — never stomp an existing human assignment.
-      if (config.handoffAgentId) {
-        await db
-          .from('conversations')
-          .update({ assigned_agent_id: config.handoffAgentId })
-          .eq('id', conversationId)
-          .is('assigned_agent_id', null)
-      }
       return
     }
 
@@ -223,6 +224,66 @@ export async function dispatchInboundToAiReply(
     })
   } catch (err) {
     console.error('[ai auto-reply] dispatch failed:', err)
+  }
+}
+
+/**
+ * Pause the bot on this thread and pass it to a human:
+ *   (a) pause (sticky until "Resume AI") and leave an internal note,
+ *   (b) route to the configured handoff agent — null leaves it in the
+ *       shared queue. Assigning fires `on_conversation_assigned`, which
+ *       notifies the agent,
+ *   (c) tell the customer, when a handoff message is configured.
+ *
+ * The pause only matches a thread that isn't paused yet, so when several
+ * inbounds hand off at once a single run wins and the customer gets the
+ * message once. If a human took the thread meanwhile, nothing is sent.
+ */
+async function handOffToHuman(
+  db: ReturnType<typeof supabaseAdmin>,
+  args: DispatchArgs,
+  config: AiConfig,
+  details: {
+    messages: ChatMessage[]
+    replyCount: number
+    reason: HandoffReason
+  },
+): Promise<void> {
+  const { accountId, conversationId, contactId, configOwnerUserId } = args
+
+  const { data: paused, error } = await db
+    .from('conversations')
+    .update({
+      ai_autoreply_disabled: true,
+      ai_handoff_summary: buildHandoffSummary(details),
+    })
+    .eq('id', conversationId)
+    .eq('ai_autoreply_disabled', false)
+    .is('assigned_agent_id', null)
+    .select('id')
+  if (error) {
+    console.error('[ai auto-reply] handoff failed:', error)
+    return
+  }
+  if (!paused || paused.length === 0) return
+
+  // Never stomp an assignment made since the pause above.
+  if (config.handoffAgentId) {
+    await db
+      .from('conversations')
+      .update({ assigned_agent_id: config.handoffAgentId })
+      .eq('id', conversationId)
+      .is('assigned_agent_id', null)
+  }
+
+  if (config.handoffMessage) {
+    await engineSendText({
+      accountId,
+      userId: configOwnerUserId,
+      conversationId,
+      contactId,
+      text: config.handoffMessage,
+    })
   }
 }
 

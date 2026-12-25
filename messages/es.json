@@ -2236,10 +2236,12 @@
       "autoReply": "Responder automáticamente a mensajes entrantes",
       "autoReplyDesc": "El bot responde automáticamente a los nuevos mensajes entrantes (solo cuando ningún flujo los atiende y no hay agente asignado). Deriva a una persona cuando no puede ayudar.",
       "maxAutoReplies": "Máximo de respuestas automáticas por conversación",
-      "maxAutoRepliesDesc": "Después de esta cantidad de respuestas del bot en un mismo hilo, el bot guarda silencio.",
+      "maxAutoRepliesDesc": "Después de esta cantidad de respuestas del bot en un mismo hilo, el bot pasa el chat a una persona.",
       "handoffTo": "Derivar a",
       "handoffToDesc": "Cuando el bot no puede ayudar, o alcanza el límite de respuestas, se pausa y dirige el chat aquí, con una breve nota de lo que pasó.",
       "handoffQueue": "Cola sin asignar (cualquier agente puede tomarlo)",
+      "handoffMessage": "Mensaje al cliente al derivar",
+      "handoffMessageDesc": "Se envía una vez, cuando el bot pasa el chat a una persona. Déjalo vacío para no enviar nada.",
       "remove": "Quitar",
       "save": "Guardar",
       "missingModel": "Ingresa el nombre de un modelo.",
@@ -2502,6 +2504,8 @@
     "daysAgo": "{count, plural, =1 {hace # día} other {hace # días}}"
   },
   "Handoff": {
+    "reasonMedia": " El cliente envió una nota de voz, una foto o un archivo que la IA no puede leer.",
+    "reasonCap": " Se alcanzó el límite de respuestas.",
     "summary": "🤖 El agente de IA transfirió la conversación {count, plural, =0 {sin responder} =1 {después de # respuesta} other {después de # respuestas}}.",
     "lastMessage": " Último mensaje del cliente: “{message}”"
   },
@@ -2900,6 +2904,7 @@
       "baseUrlInvalid": "base_url debe ser una URL http(s) válida",
       "modelRequired": "El modelo es obligatorio",
       "handoffNotMember": "El agente de transferencia (handoff_agent_id) debe ser miembro de esta cuenta",
+      "handoffMessageTooLong": "El mensaje de derivación puede tener como máximo {max} caracteres.",
       "storedKeyReenter": "No se pudo descifrar la clave de API guardada; vuelve a ingresar tu clave.",
       "apiKeyRequired": "La clave de API es obligatoria",
       "validateWithProviderFailed": "No se pudo validar la clave de API con el proveedor.",

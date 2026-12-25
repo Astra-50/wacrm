@@ -2236,10 +2236,12 @@
       "autoReply": "수신 메시지 자동 응답",
       "autoReplyDesc": "봇이 새 수신 메시지에 자동으로 응답합니다(플로우가 처리하지 않고 담당 상담원이 없는 경우에만). 도움을 줄 수 없으면 사람에게 인계합니다.",
       "maxAutoReplies": "대화당 최대 자동 응답 횟수",
-      "maxAutoRepliesDesc": "한 대화에서 이 횟수만큼 봇이 응답하면 더 이상 응답하지 않습니다.",
+      "maxAutoRepliesDesc": "한 대화에서 이 횟수만큼 봇이 응답하면 대화를 상담원에게 넘깁니다.",
       "handoffTo": "인계 대상",
       "handoffToDesc": "봇이 도움을 줄 수 없거나 응답 한도에 도달하면 일시 중지하고 무슨 일이 있었는지 짧은 메모와 함께 이 대상에게 대화를 넘깁니다.",
       "handoffQueue": "미배정 대기열 (모든 상담원이 처리 가능)",
+      "handoffMessage": "인계 시 고객에게 보낼 메시지",
+      "handoffMessageDesc": "봇이 대화를 상담원에게 넘길 때 한 번 전송됩니다. 비워 두면 아무것도 보내지 않습니다.",
       "remove": "제거",
       "save": "저장",
       "missingModel": "모델 이름을 입력하세요.",
@@ -2502,6 +2504,8 @@
     "daysAgo": "{count}일 전"
   },
   "Handoff": {
+    "reasonMedia": " 고객이 AI가 읽을 수 없는 음성 메시지, 사진 또는 파일을 보냈습니다.",
+    "reasonCap": " 응답 한도에 도달했습니다.",
     "summary": "🤖 AI 에이전트가 {count, plural, =0 {답변하지 않고} other {#회 답변 후}} 대화를 상담원에게 전달했습니다.",
     "lastMessage": " 고객의 마지막 메시지: “{message}”"
   },
@@ -2900,6 +2904,7 @@
       "baseUrlInvalid": "base_url은 올바른 http(s) URL이어야 합니다",
       "modelRequired": "모델은 필수입니다",
       "handoffNotMember": "인계 담당자(handoff_agent_id)는 이 계정의 팀원이어야 합니다",
+      "handoffMessageTooLong": "인계 메시지는 최대 {max}자까지 입력할 수 있습니다.",
       "storedKeyReenter": "저장된 API 키를 복호화할 수 없습니다 — 키를 다시 입력하세요.",
       "apiKeyRequired": "API 키는 필수입니다",
       "validateWithProviderFailed": "제공자에서 API 키를 확인할 수 없습니다.",

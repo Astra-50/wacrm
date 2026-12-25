@@ -943,12 +943,17 @@ async function processMessage(
     }).catch((err) => console.error('[automations] dispatch failed:', err))
   }
 
-  // AI auto-reply. Runs only for plain-text inbound the deterministic
-  // flow runner did NOT consume (flows win over the LLM), and only when
-  // the account has enabled it. Awaited inside `after()` (same reason as
+  // AI auto-reply. Runs only for inbound the deterministic flow runner did
+  // NOT consume (flows win over the LLM), and only when the account has
+  // enabled it. Media the model can't read is handed to a human. Awaited inside `after()` (same reason as
   // the webhook dispatch below); `dispatchInboundToAiReply` owns its
   // eligibility gates + try/catch and never throws.
-  if (!contentConsumed && !interactiveReplyId && inboundText.trim()) {
+  const unreadableMedia = AI_UNREADABLE_TYPES.has(message.type)
+  if (
+    !contentConsumed &&
+    !interactiveReplyId &&
+    (unreadableMedia || inboundText.trim())
+  ) {
     await dispatchInboundToAiReply({
       accountId,
       conversationId: conversation.id,
@@ -957,6 +962,7 @@ async function processMessage(
       // Lets the bot show "typing…" (and mark the message read) while
       // the reply is generated.
       inboundMessageId: message.id,
+      unreadableMedia,
     })
   }
 
@@ -975,6 +981,19 @@ async function processMessage(
     text: contentText,
   })
 }
+
+/**
+ * Inbound types the AI agent can't read, so a human must. Stickers and
+ * reactions are left out on purpose: they rarely need an answer.
+ */
+const AI_UNREADABLE_TYPES: ReadonlySet<string> = new Set([
+  'audio',
+  'image',
+  'video',
+  'document',
+  'location',
+  'contacts',
+])
 
 async function parseMessageContent(
   message: WhatsAppMessage,

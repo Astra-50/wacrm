@@ -15,7 +15,13 @@ const h = vi.hoisted(() => ({
     autoResponders: [] as { id: string }[],
     claim: true as boolean,
     updatePayload: null as Record<string, unknown> | null,
-    updates: [] as { payload: Record<string, unknown>; isNull: string[] }[],
+    updates: [] as {
+      payload: Record<string, unknown>
+      isNull: string[]
+      eq: Record<string, unknown>
+    }[],
+    /** False = another run (or a human) got to the thread first. */
+    pauseWins: true as boolean,
     rpcCalls: [] as { name: string; args: unknown }[],
     latestInbound: [] as { message_id: string }[],
   },
@@ -66,16 +72,28 @@ vi.mock('./admin-client', () => ({
         }),
         update: (payload: Record<string, unknown>) => {
           h.state.updatePayload = { ...h.state.updatePayload, ...payload }
-          const record = { payload, isNull: [] as string[] }
+          const record = {
+            payload,
+            isNull: [] as string[],
+            eq: {} as Record<string, unknown>,
+          }
           h.state.updates.push(record)
-          const result = Promise.resolve({ error: null })
-          const filter = Object.assign(result, {
+          const chain = Object.assign(Promise.resolve({ error: null }), {
+            eq: (column: string, value: unknown) => {
+              record.eq[column] = value
+              return chain
+            },
             is: (column: string) => {
               record.isNull.push(column)
-              return result
+              return chain
             },
+            select: () =>
+              Promise.resolve({
+                data: h.state.pauseWins ? [{ id: 'conv-1' }] : [],
+                error: null,
+              }),
           })
-          return { eq: () => filter }
+          return chain
         },
       }
     },
@@ -107,6 +125,7 @@ function aiConfig(overrides: Partial<AiConfig> = {}): AiConfig {
     autoReplyEnabled: true,
     autoReplyMaxPerConversation: 3,
     handoffAgentId: null,
+    handoffMessage: null,
     embeddingsApiKey: null,
     ...overrides,
   }
@@ -122,6 +141,7 @@ beforeEach(() => {
   h.state.claim = true
   h.state.updatePayload = null
   h.state.updates = []
+  h.state.pauseWins = true
   h.state.rpcCalls = []
   h.state.latestInbound = [{ message_id: 'wamid.inbound-1' }]
   h.loadAiConfig.mockResolvedValue(aiConfig())
@@ -229,13 +249,16 @@ describe('dispatchInboundToAiReply — eligibility gates', () => {
     expect(h.engineSendText).not.toHaveBeenCalled()
   })
 
-  it('skips when the per-conversation cap is reached', async () => {
+  it('hands off instead of replying when the per-conversation cap is reached', async () => {
     h.state.conv = {
       assigned_agent_id: null,
       ai_autoreply_disabled: false,
       ai_reply_count: 3,
     }
     await dispatchInboundToAiReply(ARGS)
+    expect(h.generateReply).not.toHaveBeenCalled()
+    expect(h.state.updatePayload).toMatchObject({ ai_autoreply_disabled: true })
+    expect(h.state.updatePayload?.ai_handoff_summary).toContain('reply limit')
     expect(h.engineSendText).not.toHaveBeenCalled()
   })
 
@@ -343,8 +366,73 @@ describe('dispatchInboundToAiReply — handoff', () => {
     const pause = h.state.updates.find((u) => 'ai_autoreply_disabled' in u.payload)
     const assign = h.state.updates.find((u) => 'assigned_agent_id' in u.payload)
     expect(pause?.payload).not.toHaveProperty('assigned_agent_id')
-    expect(pause?.isNull).toEqual([])
+    expect(pause?.isNull).toEqual(['assigned_agent_id'])
+    expect(pause?.eq).toMatchObject({ ai_autoreply_disabled: false })
     expect(assign?.payload).toEqual({ assigned_agent_id: 'agent-7' })
     expect(assign?.isNull).toEqual(['assigned_agent_id'])
+  })
+})
+
+describe('dispatchInboundToAiReply — customer handoff message', () => {
+  const MESSAGE = 'واخا، دابا يجاوبكم واحد من المحل.'
+
+  beforeEach(() => {
+    h.loadAiConfig.mockResolvedValue(aiConfig({ handoffMessage: MESSAGE }))
+  })
+
+  it('tells the customer when the model bails', async () => {
+    h.generateReply.mockResolvedValue({ text: '', handoff: true })
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.engineSendText).toHaveBeenCalledTimes(1)
+    expect(h.engineSendText).toHaveBeenCalledWith(
+      expect.objectContaining({ conversationId: 'conv-1', text: MESSAGE }),
+    )
+  })
+
+  it('tells the customer when the reply cap is reached', async () => {
+    h.state.conv = { ...h.state.conv, ai_reply_count: 3 }
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.engineSendText).toHaveBeenCalledTimes(1)
+    expect(h.engineSendText).toHaveBeenCalledWith(
+      expect.objectContaining({ text: MESSAGE }),
+    )
+  })
+
+  it('sends nothing when another run already handed the thread off', async () => {
+    h.state.pauseWins = false
+    h.loadAiConfig.mockResolvedValue(
+      aiConfig({ handoffMessage: MESSAGE, handoffAgentId: 'agent-7' }),
+    )
+    h.generateReply.mockResolvedValue({ text: '', handoff: true })
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.engineSendText).not.toHaveBeenCalled()
+    expect(h.state.updatePayload).not.toHaveProperty('assigned_agent_id')
+  })
+})
+
+describe('dispatchInboundToAiReply — media the model cannot read', () => {
+  const MEDIA = { ...ARGS, unreadableMedia: true }
+
+  it('hands off without calling the model, even on a first message', async () => {
+    h.buildConversationContext.mockResolvedValue([])
+    h.loadAiConfig.mockResolvedValue(aiConfig({ handoffMessage: 'One moment' }))
+    await dispatchInboundToAiReply(MEDIA)
+    expect(h.generateReply).not.toHaveBeenCalled()
+    expect(h.state.updatePayload).toMatchObject({ ai_autoreply_disabled: true })
+    expect(h.state.updatePayload?.ai_handoff_summary).toContain('voice note')
+    expect(h.engineSendText).toHaveBeenCalledWith(
+      expect.objectContaining({ text: 'One moment' }),
+    )
+  })
+
+  it.each([
+    ['auto-reply is off', () => h.loadAiConfig.mockResolvedValue(aiConfig({ autoReplyEnabled: false }))],
+    ['a human owns the thread', () => { h.state.conv = { ...h.state.conv, assigned_agent_id: 'agent-9' } }],
+    ['the bot is already paused', () => { h.state.conv = { ...h.state.conv, ai_autoreply_disabled: true } }],
+  ])('leaves the thread alone when %s', async (_name, arrange) => {
+    arrange()
+    await dispatchInboundToAiReply(MEDIA)
+    expect(h.state.updates).toHaveLength(0)
+    expect(h.engineSendText).not.toHaveBeenCalled()
   })
 })
